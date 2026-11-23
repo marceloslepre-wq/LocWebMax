@@ -1183,7 +1183,13 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
         'customer_id = "' +
         cCand2.id +
         '" && (status = "Ativo" || status = "Atrasado") && actual_return_date = ""'
-      const foundRents2 = $app.findRecordsByFilter('rentals', rFilter2, 'expected_return_date', 1, 0)
+      const foundRents2 = $app.findRecordsByFilter(
+        'rentals',
+        rFilter2,
+        'expected_return_date',
+        1,
+        0,
+      )
       if (foundRents2.length > 0) {
         isEligible = true
         matchedCustomer = cCand2
@@ -1713,7 +1719,11 @@ routerAdd('POST', '/backend/v1/whatsapp/webhook', (e) => {
     } catch (errComp) {
       $app
         .logger()
-        .error('whatsapp_webhook: falha ao abrir pendencia de comprovante', 'err', errComp.message || String(errComp))
+        .error(
+          'whatsapp_webhook: falha ao abrir pendencia de comprovante',
+          'err',
+          errComp.message || String(errComp),
+        )
     }
     return e.json(200, { success: true, action: 'file_received' })
   }
