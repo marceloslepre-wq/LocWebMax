@@ -63,11 +63,12 @@ routerAdd(
     var contractNumber = rental.getString('contract_number') || rentalId.substring(0, 8)
     var tenantId = rental.getString('tenant_id') || ''
 
-    if (!payerEmail) {
-      try {
-        var customer = $app.findRecordById('customers', rental.getString('customer_id'))
-        payerEmail = customer.getString('email') || ''
-      } catch (_) {}
+    var customer = null
+    try {
+      customer = $app.findRecordById('customers', rental.getString('customer_id'))
+    } catch (_) {}
+    if (!payerEmail && customer) {
+      payerEmail = customer.getString('email') || ''
     }
 
     function sanitizePayerEmail(raw) {
@@ -109,11 +110,124 @@ routerAdd(
       }
     }
 
+    // NOME DO CLIENTE NO EXTRATO (07/12/2026): o extrato do Mercado Pago mostrava só o
+    // número do contrato na "Descrição da venda". Estas funções colocam o nome do cliente
+    // na descrição e enviam nome e CPF/CNPJ do pagador ao Mercado Pago.
+    // A palavra "Renovação" é mantida (payment_approved_renewal.js depende dela).
+    var pixCpfValido = function (c) {
+      if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false
+      var s = 0
+      var i
+      for (i = 0; i < 9; i++) s += Number(c.charAt(i)) * (10 - i)
+      if (((s * 10) % 11) % 10 !== Number(c.charAt(9))) return false
+      s = 0
+      for (i = 0; i < 10; i++) s += Number(c.charAt(i)) * (11 - i)
+      return ((s * 10) % 11) % 10 === Number(c.charAt(10))
+    }
+    var pixCnpjValido = function (c) {
+      if (!/^\d{14}$/.test(c) || /^(\d)\1{13}$/.test(c)) return false
+      function dig(n) {
+        var w =
+          n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+        var s = 0
+        for (var i = 0; i < n; i++) s += Number(c.charAt(i)) * w[i]
+        var r = s % 11
+        return r < 2 ? 0 : 11 - r
+      }
+      return dig(12) === Number(c.charAt(12)) && dig(13) === Number(c.charAt(13))
+    }
+    var pixDadosCliente = function (customer) {
+      var d = {
+        nomeCurto: '',
+        firstName: '',
+        lastName: '',
+        identification: null,
+      }
+      if (!customer) return d
+      var full = ''
+      try {
+        full = String(customer.getString('name') || '')
+      } catch (_) {}
+      full = full.replace(/\s+/g, ' ').trim()
+      if (full) {
+        var parts = full.split(' ')
+        d.firstName = parts[0]
+        d.lastName = parts.slice(1).join(' ')
+        var curto = full
+        if (curto.length > 30 && parts.length > 1) curto = parts[0] + ' ' + parts[parts.length - 1]
+        d.nomeCurto = curto.substring(0, 30).trim()
+      }
+      var doc = ''
+      try {
+        doc = String(customer.getString('document') || '').replace(/\D/g, '')
+      } catch (_) {}
+      if (pixCpfValido(doc)) d.identification = { type: 'CPF', number: doc }
+      else if (pixCnpjValido(doc)) d.identification = { type: 'CNPJ', number: doc }
+      return d
+    }
+    var pixDescricaoComNome = function (base, contractNumber, nome) {
+      var desc = String(base || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (!nome) return desc
+      if (desc.toLowerCase().indexOf(String(nome).toLowerCase()) !== -1) return desc
+      if (/renova/i.test(desc) && contractNumber) {
+        var cn = String(contractNumber)
+        var prefixos = ['Locação ', 'Locacao ', 'Contrato ']
+        for (var p = 0; p < prefixos.length; p++) {
+          desc = desc.split(prefixos[p] + cn).join(cn)
+        }
+      }
+      var espaco = 60 - desc.length - 3
+      if (espaco < 3) return desc
+      var nomeUsar = String(nome)
+      if (nomeUsar.length > espaco) {
+        var primeiro = nomeUsar.split(' ')[0]
+        nomeUsar = primeiro.length <= espaco ? primeiro : primeiro.substring(0, espaco)
+      }
+      return desc + ' - ' + nomeUsar.trim()
+    }
+    var pixAplicarDadosCliente = function (paymentData, dados, contractNumber, amount) {
+      if (!dados || !dados.firstName) return
+      if (paymentData.payer && paymentData.payer.email) {
+        paymentData.payer.first_name = dados.firstName
+        if (dados.lastName) paymentData.payer.last_name = dados.lastName
+        if (dados.identification) paymentData.payer.identification = dados.identification
+      }
+      var addPayer = { first_name: dados.firstName }
+      if (dados.lastName) addPayer.last_name = dados.lastName
+      paymentData.additional_info = {
+        items: [
+          {
+            id: String(contractNumber || ''),
+            title: paymentData.description,
+            quantity: 1,
+            unit_price: Number(amount),
+          },
+        ],
+        payer: addPayer,
+      }
+    }
+    // Se o Mercado Pago recusar os dados extras (ex.: CPF que ele não aceita), tenta de
+    // novo só com o que era enviado antes, para nunca deixar de gerar o PIX.
+    var pixSemDadosExtras = function (paymentData) {
+      var copia = JSON.parse(JSON.stringify(paymentData))
+      delete copia.additional_info
+      if (copia.payer) copia.payer = { email: copia.payer.email }
+      return copia
+    }
+    var pixTemDadosExtras = function (paymentData) {
+      return !!(paymentData.additional_info || (paymentData.payer && paymentData.payer.first_name))
+    }
+
     if (!description) {
       description = renewalDays
         ? 'Renovação ' + renewalDays + ' dias - Locação ' + contractNumber
         : 'Locacao ' + contractNumber
     }
+
+    var pixCliente = pixDadosCliente(customer)
+    description = pixDescricaoComNome(description, contractNumber, pixCliente.nomeCurto)
 
     var accessToken = $secrets.get('MERCADO_PAGO_ACCESS_TOKEN') || ''
     if (!accessToken) {
@@ -155,6 +269,7 @@ routerAdd(
     if (payerEmail) {
       paymentData.payer = { email: payerEmail }
     }
+    pixAplicarDadosCliente(paymentData, pixCliente, contractNumber, amount)
 
     var idempotencyKey =
       'mp-create-' + rentalId + '-' + Date.now() + '-' + Math.random().toString(36).substring(2, 10)
@@ -175,6 +290,32 @@ routerAdd(
     } catch (err) {
       $app.logger().error('MP create PIX payment failed', 'err', err.message || String(err))
       return e.json(502, { error: 'Falha ao conectar com o Mercado Pago. Tente novamente.' })
+    }
+    if (
+      res &&
+      (res.statusCode === 400 || res.statusCode === 422) &&
+      pixTemDadosExtras(paymentData)
+    ) {
+      $app
+        .logger()
+        .info('MP recusou dados do pagador; gerando PIX sem eles', 'statusCode', res.statusCode)
+      try {
+        res = $http.send({
+          url: 'https://api.mercadopago.com/v1/payments',
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + accessToken,
+            'X-Idempotency-Key': idempotencyKey + '-r',
+          },
+          body: JSON.stringify(pixSemDadosExtras(paymentData)),
+          timeout: 30,
+        })
+      } catch (errRetry) {
+        $app
+          .logger()
+          .error('MP create PIX retry failed', 'err', errRetry.message || String(errRetry))
+      }
     }
 
     if (res.statusCode < 200 || res.statusCode >= 300) {
