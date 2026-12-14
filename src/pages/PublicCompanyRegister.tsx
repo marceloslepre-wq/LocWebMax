@@ -331,12 +331,26 @@ export default function PublicCompanyRegister() {
     } catch (err: any) {
       console.error('Erro ao cadastrar empresa:', err)
       const msg = err?.message || 'Ocorreu um erro ao criar sua conta. Tente novamente.'
+      const lowerMsg = msg.toLowerCase()
+
+      // CNPJ/CPF já cadastrado (trava do backend): mostra a mensagem e leva para o login.
+      if (lowerMsg.includes('cnpj/cpf já está cadastrado') || lowerMsg.includes('cnpj/cpf')) {
+        toast({
+          title: 'CNPJ/CPF já cadastrado',
+          description:
+            'Este CNPJ/CPF já está cadastrado no LocWebPro. Faça login com sua conta existente.',
+          variant: 'destructive',
+          duration: 8000,
+        })
+        navigate('/')
+        return
+      }
 
       // Identificar erro de e-mail já cadastrado
       if (
-        msg.toLowerCase().includes('já está cadastrado') ||
-        msg.toLowerCase().includes('email já cadastrado') ||
-        msg.toLowerCase().includes('unique')
+        lowerMsg.includes('já está cadastrado') ||
+        lowerMsg.includes('email já cadastrado') ||
+        lowerMsg.includes('unique')
       ) {
         setFieldErrors((prev) => ({
           ...prev,

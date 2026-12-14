@@ -40,6 +40,62 @@ routerAdd('POST', '/backend/v1/public/register-tenant', (e) => {
     return e.badRequestError('A senha de acesso deve ter no mínimo 8 caracteres.')
   }
 
+  // Trava de documento duplicado: CNPJ/CPF já registrado em tenants ou settings
+  // bloqueia o cadastro público (mensagem clara + direciona para o login).
+  // Helper autocontido (JSVM deste projeto não pode usar load('lib/...')).
+  const digitsOnly = function (value) {
+    return String(value || '').replace(/\D/g, '')
+  }
+  const docDigits = digitsOnly(document)
+  if (docDigits.length >= 11) {
+    const dupMsg =
+      'Este CNPJ/CPF já está cadastrado no LocWebPro. Não é permitido criar um novo cadastro com o mesmo documento. Faça login com sua conta existente.'
+    try {
+      const dupTenants = $app.findRecordsByFilter(
+        'tenants',
+        'document != "" && document ~ "' + docDigits.replace(/"/g, '\\"') + '"',
+        '',
+        0,
+        0,
+      )
+      for (let i = 0; i < dupTenants.length; i++) {
+        if (digitsOnly(dupTenants[i].getString('document')) === docDigits) {
+          return e.badRequestError(dupMsg)
+        }
+      }
+    } catch (dErr) {
+      $app
+        .logger()
+        .warn(
+          'public_register_tenant: falha ao checar documento em tenants',
+          'err',
+          dErr.message || String(dErr),
+        )
+    }
+    try {
+      const dupSettings = $app.findRecordsByFilter(
+        'settings',
+        'company_document != "" && company_document ~ "' + docDigits.replace(/"/g, '\\"') + '"',
+        '',
+        0,
+        0,
+      )
+      for (let s = 0; s < dupSettings.length; s++) {
+        if (digitsOnly(dupSettings[s].getString('company_document')) === docDigits) {
+          return e.badRequestError(dupMsg)
+        }
+      }
+    } catch (sErr) {
+      $app
+        .logger()
+        .warn(
+          'public_register_tenant: falha ao checar documento em settings',
+          'err',
+          sErr.message || String(sErr),
+        )
+    }
+  }
+
   // Verificar se o e-mail do usuário administrador já existe na base
   try {
     const existingUsers = $app.findRecordsByFilter(

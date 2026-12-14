@@ -70,6 +70,64 @@ routerAdd(
         )
       }
 
+      // Trava de documento duplicado: CNPJ/CPF já registrado em tenants ou settings
+      // bloqueia o provisionamento (mesma regra do cadastro público; helper
+      // autocontido — JSVM deste projeto não pode usar load('lib/...')).
+      var digitsOnlyProv = function (value) {
+        return String(value || '').replace(/\D/g, '')
+      }
+      var docDigitsProv = digitsOnlyProv(document)
+      if (docDigitsProv.length >= 11) {
+        var dupMsgProv =
+          'Este CNPJ/CPF já está cadastrado no LocWebPro. Não é permitido criar um novo cadastro com o mesmo documento. Faça login com sua conta existente.'
+        try {
+          var dupTenants = $app.findRecordsByFilter(
+            'tenants',
+            'document != "" && document ~ "' + docDigitsProv.replace(/"/g, '\\"') + '"',
+            '',
+            0,
+            0,
+          )
+          for (var i = 0; i < dupTenants.length; i++) {
+            if (digitsOnlyProv(dupTenants[i].getString('document')) === docDigitsProv) {
+              return e.badRequestError(dupMsgProv)
+            }
+          }
+        } catch (dErrProv) {
+          $app
+            .logger()
+            .warn(
+              'provision_tenant: falha ao checar documento em tenants',
+              'err',
+              dErrProv.message || String(dErrProv),
+            )
+        }
+        try {
+          var dupSettings = $app.findRecordsByFilter(
+            'settings',
+            'company_document != "" && company_document ~ "' +
+              docDigitsProv.replace(/"/g, '\\"') +
+              '"',
+            '',
+            0,
+            0,
+          )
+          for (var s = 0; s < dupSettings.length; s++) {
+            if (digitsOnlyProv(dupSettings[s].getString('company_document')) === docDigitsProv) {
+              return e.badRequestError(dupMsgProv)
+            }
+          }
+        } catch (sErrProv) {
+          $app
+            .logger()
+            .warn(
+              'provision_tenant: falha ao checar documento em settings',
+              'err',
+              sErrProv.message || String(sErrProv),
+            )
+        }
+      }
+
       // Checa duplicidade do email de login
       try {
         var existing = $app.findRecordsByFilter(
