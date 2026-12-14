@@ -70,6 +70,10 @@ routerAdd(
 
     if (body.password && typeof body.password === 'string' && body.password.length >= 8) {
       targetRecord.setPassword(body.password)
+      // Troca de senha concluída: libera o acesso normal (sem redirect de senha provisória)
+      if (targetRecord.getBool('must_change_password')) {
+        targetRecord.set('must_change_password', false)
+      }
     }
 
     $app.save(targetRecord)

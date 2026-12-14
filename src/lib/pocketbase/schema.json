@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T15:44:08.416Z",
+  "generatedAt": "2026-12-14T09:40:47.382Z",
   "collections": [
     {
       "name": "users",
@@ -59,6 +59,12 @@
         {
           "name": "tenant_id",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "must_change_password",
+          "type": "bool",
           "required": false,
           "system": false
         }

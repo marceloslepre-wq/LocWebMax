@@ -32,7 +32,12 @@ export default function Index() {
     )
   }
 
-  if (user) return <Navigate to="/dashboard" replace />
+  if (user) {
+    // Usuário autenticado com senha provisória cai direto na tela de edição
+    // do próprio usuário (Configurações) para trocar a senha.
+    if (user.must_change_password) return <Navigate to="/settings?forcePassword=1" replace />
+    return <Navigate to="/dashboard" replace />
+  }
 
   const performLogin = async (loginEmail: string, loginPass: string) => {
     setIsSubmitting(true)

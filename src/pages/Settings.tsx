@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import useMainStore, { User } from '@/stores/main'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
@@ -144,6 +145,36 @@ export default function Settings() {
     signatureValue(settings?.witness2Document, '141.122.117-67'),
   )
   const [signaturesSaving, setSignaturesSaving] = useState(false)
+
+  // Senha provisória: usuário recuperou o acesso e deve trocar a senha.
+  // Abre a aba Equipe com o próprio usuário em edição, sem alertar permissão.
+  const forcePasswordFromQuery = useSearchParams()[0].get('forcePassword') === '1'
+  const forcePasswordHandledRef = useRef(false)
+  useEffect(() => {
+    const isSelfRecovery = !!(currentUser as any)?.must_change_password
+    if (
+      forcePasswordFromQuery &&
+      isSelfRecovery &&
+      !forcePasswordHandledRef.current &&
+      currentUser
+    ) {
+      forcePasswordHandledRef.current = true
+      setActiveTab('equipe')
+      setEditingUser(currentUser as any)
+      setUserForm({
+        name: (currentUser as any).name || '',
+        email: (currentUser as any).email || '',
+        role: (currentUser as any).role || 'Operador',
+        password: '',
+        permissions: ((currentUser as any).permissions || []) as PermissionKey[],
+      })
+      setUserDialogOpen(true)
+      toast({
+        title: 'Troque sua senha',
+        description: 'Você entrou com uma senha provisória. Defina uma nova senha para continuar.',
+      })
+    }
+  }, [forcePasswordFromQuery, currentUser, toast])
 
   useEffect(() => {
     if (settings?.landlordRepName !== undefined) setLandlordRepName(settings.landlordRepName)

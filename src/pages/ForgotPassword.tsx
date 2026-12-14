@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { supabase } from '@/lib/supabase/client'
+import { pb } from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,25 +26,29 @@ export default function ForgotPassword() {
 
     setIsSubmitting(true)
 
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/public/reset-password`,
-    })
-
-    setIsSubmitting(false)
-
-    if (error) {
-      toast({
-        title: 'Erro',
-        description: error.message,
-        variant: 'destructive',
+    try {
+      // Envia ao backend, que envia e-mail com senha provisória SOMENTE
+      // se o e-mail informado já estiver cadastrado (resposta sempre genérica).
+      await pb.send('/backend/v1/public/recover-password', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+        headers: { 'Content-Type': 'application/json' },
       })
-    } else {
+
       toast({
-        title: 'Email enviado',
+        title: 'Solicitação enviada',
         description:
-          'Se o email existe, você receberá um link de recuperação. Verifique sua caixa de entrada.',
+          'Se o e-mail informado estiver cadastrado no LocWebPro, você receberá uma senha provisória em instantes. Verifique sua caixa de entrada (e o spam).',
       })
       setEmail('')
+    } catch (err: any) {
+      toast({
+        title: 'Erro',
+        description: err?.message || 'Não foi possível processar sua solicitação. Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -53,7 +57,9 @@ export default function ForgotPassword() {
       <Card className="w-full max-w-md shadow-lg border-primary/10">
         <CardHeader className="space-y-2 text-center pb-6">
           <CardTitle className="text-2xl font-bold tracking-tight">Recuperar Senha</CardTitle>
-          <CardDescription>Digite seu email para receber um link de recuperação</CardDescription>
+          <CardDescription>
+            Digite seu email cadastrado para receber uma senha provisória
+          </CardDescription>
         </CardHeader>
         <form onSubmit={handleReset}>
           <CardContent className="space-y-4">
@@ -62,6 +68,7 @@ export default function ForgotPassword() {
               <Input
                 id="email"
                 type="email"
+                autoComplete="email"
                 placeholder="seu@email.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -72,7 +79,7 @@ export default function ForgotPassword() {
           <CardFooter className="flex-col gap-4 pt-2">
             <Button type="submit" className="w-full text-base h-11" disabled={isSubmitting}>
               {isSubmitting ? <Loader2 className="w-5 h-5 mr-2 animate-spin" /> : null}
-              Enviar Email de Recuperação
+              Enviar Senha Provisória
             </Button>
             <Link to="/" className="text-sm text-primary hover:underline flex items-center mt-2">
               <ArrowLeft className="w-4 h-4 mr-2" /> Voltar para o login
